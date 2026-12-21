@@ -1,0 +1,12 @@
+{
+  "name": "tdx-tpool",
+  "displayName": "通达信策略池工程 (tdx-tpool)",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "description": "Tongdaxin (通达信) stock pool / strategy pool (策略池/股票池, T0002\\tpool) engineering, troubleshooting, XML generation, PriGS.dat/blocknew.cfg resolution, and visual layout alignment skill.",
+  "suggestedPrompts": [
+    "排查通达信策略池重启后丢失或旧池复活的原因并安全恢复 poolinfo.ini",
+    "从 PriGS.dat 解析选股公式编号并自动生成新的通达信策略池 XML",
+    "帮我对现有通达信策略池 XML 画布节点做对称网格对齐排版"
+  ]
+}

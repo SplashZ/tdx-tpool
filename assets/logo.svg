@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <rect x="14" y="14" width="100" height="100" rx="22" fill="#101828" stroke="#334155" stroke-width="3"/>
+  <!-- Connecting flow lines -->
+  <path d="M44 64 H56 M72 64 L84 44 M72 64 L84 84" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Source pool node -->
+  <rect x="26" y="46" width="18" height="36" rx="4" fill="#334155" stroke="#94A3B8" stroke-width="2"/>
+  <!-- Screener condition diamond -->
+  <polygon points="64,52 76,64 64,76 52,64" fill="#F59E0B"/>
+  <!-- Output target pools -->
+  <rect x="84" y="34" width="20" height="20" rx="4" fill="#EF4444"/>
+  <rect x="84" y="74" width="20" height="20" rx="4" fill="#22C55E"/>
+</svg>
