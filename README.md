@@ -1,6 +1,6 @@
 # tdx-tpool
 
-面向 **通达信策略池 / 股票池（`T0002\tpool`）** 的工程与运维 Agent Skill（同时兼容标准 Agent Skills 目录规范与 Antigravity 原生 Plugin 结构）。
+面向 **通达信策略池 / 股票池（`T0002\tpool`）** 的工程与运维 Agent Skill（同时兼容 `npx skills add` 跨工具一键安装与 Antigravity 原生 `agy plugin install`）。
 
 ## 核心定位
 
@@ -17,13 +17,13 @@
 
 ```text
 tdx-tpool/
-├── plugin.json                           # Antigravity 原生 Plugin 清单
+├── plugin.json                           # Antigravity 原生 Plugin 清单（支持 agy plugin install）
 ├── assets/
 │   └── logo.svg                          # 插件图标
-├── README.md                             # 仓库简介与安装联接指南
+├── README.md                             # 仓库简介与一键安装指南
 ├── LICENSE                               # MIT 开源协议
 └── skills/
-    └── tdx-tpool/                        # 标准 Skill 目录
+    └── tdx-tpool/                        # 纯净标准 Skill 目录（原生兼容 npx skills add）
         ├── SKILL.md                      # Skill 主指令入口
         └── references/
             └── tpool_schema.md           # poolinfo.ini / XML / PriGS.dat / blocknew.cfg 参考手册
@@ -31,7 +31,21 @@ tdx-tpool/
 
 ---
 
-## 本地开发联接（Windows 免管理员权限）
+## 远程一键安装
+
+### 方式 1：通用 Agent Skills CLI（推荐，支持 Antigravity / Claude Code / Cursor / Codex 等）
+
+```bash
+npx skills add SplashZ/tdx-tpool
+```
+
+### 方式 2：Antigravity 原生 Plugin CLI
+
+```bash
+agy plugin install https://github.com/SplashZ/tdx-tpool
+```
+
+### 方式 3：本地开发联接（Windows 免管理员权限）
 
 ```powershell
 New-Item -ItemType Junction -Path "<your-project>\.agents\skills\tdx-tpool" -Target "<path-to-tdx-tpool>\skills\tdx-tpool"
@@ -42,7 +56,7 @@ New-Item -ItemType Junction -Path "<your-project>\.agents\skills\tdx-tpool" -Tar
 ```json
 {
   "entries": [
-    { "path": "../Skills/tdx-tpool/skills" }
+    { "path": "<path-to-tdx-tpool>/skills" }
   ]
 }
 ```
@@ -51,7 +65,7 @@ New-Item -ItemType Junction -Path "<your-project>\.agents\skills\tdx-tpool" -Tar
 
 ## 相关项目与许可
 
-- 配套公式工程 Skill：`tdx-formula`
-- 配套程序交易评测 Skill：`tdx-evalexp`
+- 配套公式工程 Skill：[SplashZ/tdx-formula](https://github.com/SplashZ/tdx-formula)
+- 配套程序交易评测 Skill：[SplashZ/tdx-evalexp](https://github.com/SplashZ/tdx-evalexp)
 - 配套 A 股实战公式库与交互手册：[SplashZ/tdxquant](https://github.com/SplashZ/tdxquant)
 - 本项目基于 [MIT License](./LICENSE) 开源。
