@@ -1,7 +1,9 @@
 {
   "name": "tdx-tpool",
   "displayName": "通达信策略池工程 (tdx-tpool)",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "author": "SplashZ",
+  "repository": "https://github.com/SplashZ/tdx-tpool",
   "logo": "assets/logo.svg",
   "description": "Tongdaxin (通达信) stock pool / strategy pool (策略池/股票池, T0002\\tpool) engineering, troubleshooting, XML generation, PriGS.dat/blocknew.cfg resolution, and visual layout alignment skill.",
   "suggestedPrompts": [
