@@ -85,28 +85,138 @@ NextId=1091
 ## 4. `PriGS.dat` 稳健解析与 `blocknew.cfg` 120B 定长读写片段
 
 ```python
+import shutil
 import struct
+import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
-def lookup_xg_index(prigs_path: str, accode: str) -> int:
-    """注意: PriGS.dat 头部长度会随公式增删发生偏移(实测 pos % 5072 从 446 漂移到 546，不可写死)，
-    必须通过公式名前 4 字节头结构 (nset==1, low_byte==0, 1<=ntj<=4000) 匹配并断言唯一性。"""
-    buf = Path(prigs_path).read_bytes()
-    needle = accode.encode("ascii") + b"\x00"
-    pos, matches = 0, []
+def assert_tdx_exited() -> None:
+    """写盘硬门禁：确认 TdxW.exe 与 tdxcef.exe 均已完全退出，防退出覆写。"""
+    ps = subprocess.run(
+        ["powershell", "-NoProfile", "-Command",
+         "Get-Process | Where-Object { $_.ProcessName -match 'TdxW|tdxcef' } | Select-Object -ExpandProperty ProcessName"],
+        capture_output=True, text=True, check=False,
+    )
+    running = ps.stdout.strip()
+    if running:
+        raise RuntimeError(f"通达信仍在运行 ({running})，请先提示用户手动正常退出后再执行写入！")
+
+def find_xg_record_offset(buf: bytes, accode: str) -> tuple[int, int]:
+    """精确匹配条件选股公式记录起始偏移与 ntjindexno -> (rec_off, ntj)。
+    注意：PriGS.dat 含超长公式变长扩展块，pos % 5072 会随前置公式发生偏移不可写死；
+    单记录头部结构：+0(1B)=0x00, +1..3(<H)=ntjindexno(1..4000), +3(1B)=nset(1=条件选股),
+    +4..18(14B)=公式英文简称(最多 13 字符 + \\x00 填充，>=14 字符会被通达信静默截断!),
+    +68..72(4B)=05 00 00 00, +73(1B)=真实外部参数个数 n_params(0..16)。
+    按 14B 定长槽全等匹配可 100% 杜绝短名作为长名后缀(如 BOX_XG vs MY_BOX_XG)的子串碰撞。"""
+    raw_name = accode.encode("ascii")
+    if not (1 <= len(raw_name) <= 13):
+        raise ValueError(f"Formula name {accode!r} must be 1..13 ASCII chars (got {len(raw_name)})")
+    slot_14b = raw_name.ljust(14, b"\x00")
+    pos, hits = 0, []
     while True:
-        idx = buf.find(needle, pos)
+        idx = buf.find(slot_14b, pos)
         if idx == -1:
             break
-        if idx >= 4:
-            hdr = struct.unpack("<I", buf[idx - 4 : idx])[0]
-            nset, low_byte, ntj = (hdr >> 24) & 0xFF, hdr & 0xFF, (hdr >> 8) & 0xFFFF
-            if nset == 1 and low_byte == 0 and 1 <= ntj <= 4000:
-                matches.append(ntj)
+        rec_off = idx - 4
+        if rec_off >= 0 and rec_off + 74 + 16 * 132 <= len(buf):
+            low_b, ntj, nset = buf[rec_off], struct.unpack("<H", buf[rec_off + 1 : rec_off + 3])[0], buf[rec_off + 3]
+            if nset == 1 and low_b == 0 and 1 <= ntj <= 4000 and buf[rec_off + 68 : rec_off + 72] == b"\x05\x00\x00\x00" and buf[rec_off + 73] <= 16:
+                hits.append((rec_off, ntj))
         pos = idx + 1
-    if len(matches) != 1:
-        raise KeyError(f"Formula {accode} expected 1 match in PriGS.dat, got {matches}")
-    return matches[0]
+    if len(hits) != 1:
+        raise KeyError(f"Formula {accode} expected 1 record in PriGS.dat, got {hits}")
+    return hits[0]
+
+def lookup_xg_index(prigs_path: str, accode: str) -> int:
+    return find_xg_record_offset(Path(prigs_path).read_bytes(), accode)[1]
+
+def inspect_xg_params(prigs_path: str, accode: str, nperiod: int = 4) -> list[dict]:
+    """解析条件选股公式的参数表（仅读取 rec[+73] 声明的真实有效参数个数，杜绝删减参数后的僵尸槽残留误读）:
+    单槽 132B (rec_off + 74 + slot * 132):
+      +0..16  参数名(ASCII); +16..32 <4f 为 min/max/step/default(+28);
+      +32..132 <25f 为各周期独立生效值 p0..p24 (偏移 +32 + nperiod * 4)，其中 nperiod=4(日线) 对应 p4(+48)。
+    注意：向已有公式追加新参数行时，p4 可能残留 0.0 而与 default 不一致，建池时必须核验 active 值！"""
+    assert 0 <= nperiod < 25, f"Invalid nperiod: {nperiod}"
+    buf = Path(prigs_path).read_bytes()
+    rec_off, _ = find_xg_record_offset(buf, accode)
+    n_params = buf[rec_off + 73]
+    p_off_rel = 32 + nperiod * 4
+    out = []
+    for slot in range(n_params):
+        p = rec_off + 74 + slot * 132
+        name = buf[p : p + 16].split(b"\x00")[0].decode("ascii", "ignore")
+        vmin, vmax, vstep, vdef = struct.unpack("<4f", buf[p + 16 : p + 32])
+        vact = struct.unpack("<f", buf[p + p_off_rel : p + p_off_rel + 4])[0]
+        out.append({"slot": slot, "name": name, "min": vmin, "max": vmax, "step": vstep, "default": vdef, "active": vact, "nperiod": nperiod})
+    return out
+
+def patch_xg_params(
+    prigs_path: str,
+    patches: list[tuple[str, str, float, float]],
+    *,
+    backup_path: str,
+    nperiod: int = 4,
+    sync_default: bool = False,
+) -> None:
+    """内置进程退出断言与强制备份的原地参数修补函数。
+    patches: [(accode, param_name, expected_old_active, new_val), ...]
+    nperiod: 目标周期索引（默认 4 = 日线，对应槽位偏移 +48）；sync_default=True 时同步更新 +28 缺省值。"""
+    assert 0 <= nperiod < 25, f"Invalid nperiod: {nperiod}"
+    assert_tdx_exited()
+    src = Path(prigs_path)
+    bak = Path(backup_path)
+    bak.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, bak)
+
+    orig = src.read_bytes()
+    data, allowed = bytearray(orig), set()
+    act_rel = 32 + nperiod * 4
+    for accode, pname, exp_old, new_val in patches:
+        rec_off, _ = find_xg_record_offset(orig, accode)
+        n_params = orig[rec_off + 73]
+        slot_off = next(
+            (rec_off + 74 + s * 132 for s in range(n_params)
+             if orig[rec_off + 74 + s * 132 : rec_off + 90 + s * 132].split(b"\x00")[0].decode("ascii", "ignore") == pname),
+            None,
+        )
+        assert slot_off is not None, f"{accode}.{pname} not found in active {n_params} params"
+        vmin, vmax = struct.unpack("<2f", orig[slot_off + 16 : slot_off + 24])
+        cur_act = struct.unpack("<f", orig[slot_off + act_rel : slot_off + act_rel + 4])[0]
+        assert abs(cur_act - exp_old) < 1e-6 and vmin <= new_val <= vmax, f"{accode}.{pname}: cur={cur_act}, new={new_val}, range=[{vmin},{vmax}]"
+        packed = struct.pack("<f", new_val)
+        data[slot_off + act_rel : slot_off + act_rel + 4] = packed
+        allowed.update(range(slot_off + act_rel, slot_off + act_rel + 4))
+        if sync_default:
+            data[slot_off + 28 : slot_off + 32] = packed
+            allowed.update(range(slot_off + 28, slot_off + 32))
+    changed = {i for i, (a, b) in enumerate(zip(orig, data)) if a != b}
+    assert len(data) == len(orig) and changed.issubset(allowed)
+    src.write_bytes(bytes(data))
+
+def audit_tpool_xml_links(tpool_dir: str, prigs_path: str) -> list[str]:
+    """只读巡检 tpool/*.xml 中所有 <func nset='1'> 节点是否存在因公式改名/删除导致的 ntjindexno <-> accode 失配断链。"""
+    buf = Path(prigs_path).read_bytes()
+    ntj_to_name: dict[int, str] = {}
+    for i in range(len(buf) - 2200):
+        if buf[i] == 0 and buf[i + 3] == 1 and buf[i + 68 : i + 72] == b"\x05\x00\x00\x00" and buf[i + 73] <= 16:
+            ntj = struct.unpack("<H", buf[i + 1 : i + 3])[0]
+            nf = buf[i + 4 : i + 18]
+            nul = nf.find(b"\x00")
+            if 1 <= ntj <= 4000 and 1 <= nul <= 13 and nf[nul:] == b"\x00" * (14 - nul) and all(33 <= b <= 126 for b in nf[:nul]):
+                ntj_to_name[ntj] = nf[:nul].decode("ascii")
+    warnings = []
+    for xml_file in sorted(Path(tpool_dir).glob("*.xml")):
+        text = xml_file.read_bytes().decode("gbk", "ignore").replace('encoding="GB2312"', 'encoding="UTF-8"')
+        root = ET.fromstring(text)
+        for fn in root.findall(".//func"):
+            if fn.get("nset") != "1":
+                continue
+            accode, ntj = fn.get("accode", ""), int(fn.get("ntjindexno", "0"))
+            actual = ntj_to_name.get(ntj)
+            if actual != accode:
+                warnings.append(f"{xml_file.name}: cell uses accode={accode!r} (ntj={ntj}), but PriGS.dat ntj={ntj} is {actual!r}")
+    return warnings
 
 def read_blocknew_cfg(cfg_path: str) -> list[tuple[str, str]]:
     """每条记录严格 120 字节: 50B GBK 板块中文名 + 70B GBK blockfile 短文件名。"""

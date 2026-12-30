@@ -1,7 +1,7 @@
 {
   "name": "tdx-tpool",
   "displayName": "通达信策略池工程 (tdx-tpool)",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "SplashZ",
   "repository": "https://github.com/SplashZ/tdx-tpool",
   "logo": "assets/logo.svg",
